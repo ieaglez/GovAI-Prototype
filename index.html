@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=1440"/>
+<title>FIRE · GNE Agent 运营工作台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"/>
+<link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script src="data.js"></script>
+<script>
+  // Shared helpers
+  window.FIRE_HELPERS = {
+    sevColor(sev) {
+      return sev === 'high' ? 'var(--status-danger)' : sev === 'medium' ? 'var(--status-warn)' : 'var(--status-info)';
+    }
+  };
+</script>
+
+<script type="text/babel" src="chrome.jsx"></script>
+<script type="text/babel" src="drawer_detail.jsx"></script>
+<script type="text/babel" src="linkage.jsx"></script>
+<script type="text/babel" src="view_home.jsx"></script>
+<script type="text/babel" src="view_chat.jsx"></script>
+<script type="text/babel" src="view_skills_tools.jsx"></script>
+<script type="text/babel" src="view_ops.jsx"></script>
+
+<script type="text/babel" data-presets="react">
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "scenario": "gov",
+  "autonomy": "harness",
+  "density": "compact"
+}/*EDITMODE-END*/;
+
+function App() {
+  const D = window.FIRE_DATA;
+  const urlParams = new URLSearchParams(location.hash.slice(1));
+  const [view, setView] = React.useState(urlParams.get('view') || 'home');
+  const [focusEntity, setFocusEntity] = React.useState(null);
+  const [scenario, setScenario] = React.useState(TWEAK_DEFAULTS.scenario);
+  const [autonomy, setAutonomy] = React.useState(TWEAK_DEFAULTS.autonomy);
+  const [density, setDensity] = React.useState(TWEAK_DEFAULTS.density);
+  const [tweaksOpen, setTweaksOpen] = React.useState(false);
+
+  // Listen for tweak mode from host
+  React.useEffect(() => {
+    function onMsg(e) {
+      if (!e.data || typeof e.data !== 'object') return;
+      if (e.data.type === '__activate_edit_mode') setTweaksOpen(true);
+      if (e.data.type === '__deactivate_edit_mode') setTweaksOpen(false);
+    }
+    window.addEventListener('message', onMsg);
+    try { window.parent.postMessage({ type: '__edit_mode_available' }, '*'); } catch(e) {}
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  // Persist view in hash
+  React.useEffect(() => {
+    const h = new URLSearchParams();
+    h.set('view', view);
+    location.hash = h.toString();
+  }, [view]);
+
+  // Persist tweaks
+  const persist = (k, v) => {
+    try { window.parent.postMessage({ type: '__edit_mode_set_keys', edits: { [k]: v } }, '*'); } catch(e) {}
+  };
+
+  React.useEffect(() => {
+    document.body.dataset.density = density;
+  }, [density]);
+
+  const crumbs = {
+    home: [<span key="h">Home</span>],
+    chat: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">Explore Chat · RCA</span>],
+    skills: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">SkillHub</span>],
+    tools: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">ToolRegistry</span>],
+    flows: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">HarnessFlow</span>],
+    alerts: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">Alert 中心</span>],
+    review: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">裁决台</span>],
+    knowledge: [<span key="h" onClick={() => setView('home')}>Home</span>, <span key="s">CaseBank · PBR</span>],
+  };
+
+  const crumb = <div className="crumb-line">
+    {crumbs[view].map((c, i) => <React.Fragment key={i}>{i > 0 && <span className="crumb-sep">/</span>}{c}</React.Fragment>)}
+  </div>;
+
+  const topRight = <>
+    <button className="btn sm ghost" onClick={() => setTweaksOpen(!tweaksOpen)}>⚙ Tweaks</button>
+    <button className="btn sm"><Icon name="search" size={11}/> <span className="mono" style={{ fontSize: 11 }}>⌘K</span></button>
+  </>;
+
+  const handleNav = (v, focus) => { setView(v); if (focus) setFocusEntity(focus); };
+
+  return (
+    <LinkageProvider onNav={handleNav}>
+    <div className="app">
+      <Sidebar active={view} onNav={setView} alerts={D.stats.alerts24h} reviewQueue={D.stats.reviewQueue} />
+      <main className="main">
+        <Topbar crumb={crumb} right={topRight} />
+        <div className="main-body">
+          {view === 'home' && <HomeView onNav={setView} scenario={scenario} />}
+          {view === 'chat' && <ChatView scenario={scenario} />}
+          {view === 'skills' && <SkillsView focus={focusEntity} />}
+          {view === 'tools' && <ToolsView focus={focusEntity} />}
+          {view === 'flows' && <FlowsView autonomy={autonomy} focus={focusEntity} />}
+          {view === 'alerts' && <AlertsView focus={focusEntity} />}
+          {view === 'review' && <ReviewView focus={focusEntity} />}
+          {view === 'knowledge' && <KnowledgeView focus={focusEntity} />}
+        </div>
+      </main>
+      <TweaksPanel
+        open={tweaksOpen}
+        onClose={() => setTweaksOpen(false)}
+        scenario={scenario}
+        onScenario={v => { setScenario(v); persist('scenario', v); }}
+        autonomy={autonomy}
+        onAutonomy={v => { setAutonomy(v); persist('autonomy', v); }}
+        density={density}
+        onDensity={v => { setDensity(v); persist('density', v); }}
+      />
+    </div>
+    </LinkageProvider>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
